@@ -1,153 +1,222 @@
-"""Jendela utama aplikasi desktop KompresKu."""
+"""Jendela utama aplikasi desktop KompresKu dengan struktur sidebar, topbar, dan navigasi modern."""
 
 from __future__ import annotations
 
-from typing import Dict
+from typing import Dict, Tuple
 
 import customtkinter as ctk
 
-from gui.components import PALETTE
+from gui.components import (
+    PALETTE,
+    RADIUS,
+    ToastNotification,
+    parse_clipboard_path,
+    ui_font,
+)
 from gui.compress_page import CompressPage
 from gui.dashboard import DashboardPage
 from gui.decompress_page import DecompressPage
 from gui.folder_page import FolderCompressionPage
 from gui.history_page import HistoryPage
+from gui.icons import get_icon
 from utils.history import HistoryManager
+
+NAV_ITEMS = [
+    ("dashboard", "Ringkasan", "overview"),
+    ("compress", "Kompres File", "compress"),
+    ("decompress", "Ekstrak Arsip", "extract"),
+    ("folder", "Kompres Folder", "folder"),
+    ("history", "Aktivitas", "activity"),
+]
 
 
 class KompresKuApp(ctk.CTk):
-    """Aplikasi GUI KompresKu berbasis CustomTkinter."""
+    """Aplikasi desktop KompresKu berbasis CustomTkinter."""
 
     def __init__(self) -> None:
         super().__init__()
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
 
-        self.title("KompresKu — File Compression Application")
-        self.geometry("1120x720")
-        self.minsize(920, 620)
-        self.configure(fg_color=PALETTE["bg_main"])
+        self.title("KompresKu")
+        self.geometry("1160x740")
+        self.minsize(960, 620)
+        self.configure(fg_color=PALETTE["bg_app"])
 
         self.history_manager = HistoryManager()
-        self.nav_buttons: Dict[str, ctk.CTkButton] = {}
+        self.nav_rows: Dict[str, Tuple[ctk.CTkFrame, ctk.CTkFrame, ctk.CTkButton]] = {}
         self.pages: Dict[str, ctk.CTkBaseClass] = {}
         self.active_page_key: str = ""
 
+        # Grid utama: Sidebar | 1px divider | Main (Topbar + Content)
         self.grid_columnconfigure(0, weight=0)
-        self.grid_columnconfigure(1, weight=1)
+        self.grid_columnconfigure(1, weight=0)
+        self.grid_columnconfigure(2, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
         self._build_sidebar()
-        self._build_content()
+        ctk.CTkFrame(self, width=1, fg_color=PALETTE["border"], corner_radius=0).grid(
+            row=0, column=1, sticky="ns"
+        )
+        self._build_main_area()
+
+        self.toast = ToastNotification(self)
+        self._bind_shortcuts()
         self.show_page("dashboard")
 
     def _build_sidebar(self) -> None:
         sidebar = ctk.CTkFrame(
             self,
-            width=235,
+            width=228,
             fg_color=PALETTE["bg_sidebar"],
             corner_radius=0,
             border_width=0,
         )
         sidebar.grid(row=0, column=0, sticky="nsew")
         sidebar.grid_propagate(False)
-        sidebar.grid_rowconfigure(8, weight=1)
+        sidebar.grid_columnconfigure(0, weight=1)
+        sidebar.grid_rowconfigure(7, weight=1)
 
-        # Brand Logo & Subtitle
-        brand_frame = ctk.CTkFrame(sidebar, fg_color="transparent")
-        brand_frame.grid(row=0, column=0, sticky="ew", padx=20, pady=(24, 22))
-
-        logo_badge = ctk.CTkLabel(
-            brand_frame,
-            text="K",
-            width=38,
-            height=38,
-            corner_radius=10,
-            fg_color=PALETTE["accent"],
-            font=ctk.CTkFont(size=18, weight="bold"),
-            text_color=PALETTE["text_primary"],
-        )
-        logo_badge.pack(side="left", padx=(0, 12))
-
-        title_col = ctk.CTkFrame(brand_frame, fg_color="transparent")
-        title_col.pack(side="left", fill="x")
+        # Brand Logo & Version
+        brand = ctk.CTkFrame(sidebar, fg_color="transparent")
+        brand.grid(row=0, column=0, sticky="ew", padx=16, pady=(18, 14))
+        brand.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(
-            title_col,
+            brand,
+            text="",
+            image=get_icon("logo", PALETTE["text_primary"], 24),
+        ).grid(row=0, column=0, padx=(0, 10))
+
+        ctk.CTkLabel(
+            brand,
             text="KompresKu",
-            font=ctk.CTkFont(size=18, weight="bold"),
+            font=ui_font(15, "bold"),
             text_color=PALETTE["text_primary"],
             anchor="w",
-        ).pack(anchor="w")
+        ).grid(row=0, column=1, sticky="w")
 
+        ver_pill = ctk.CTkFrame(brand, fg_color=PALETTE["bg_surface_alt"], corner_radius=RADIUS["sm"])
+        ver_pill.grid(row=0, column=2, sticky="e")
         ctk.CTkLabel(
-            title_col,
-            text="File Compression App",
-            font=ctk.CTkFont(size=11),
-            text_color=PALETTE["text_secondary"],
-            anchor="w",
-        ).pack(anchor="w")
+            ver_pill,
+            text="v1.0",
+            font=ui_font(10, "bold", mono=True),
+            text_color=PALETTE["text_muted"],
+        ).pack(padx=6, pady=1)
 
-        # Pemisah halus
         ctk.CTkFrame(sidebar, height=1, fg_color=PALETTE["border"]).grid(
-            row=1, column=0, sticky="ew", padx=18, pady=(0, 16)
+            row=1, column=0, sticky="ew", padx=14, pady=(0, 12)
         )
 
-        # Navigasi Menu
-        nav_items = [
-            ("dashboard", "Dashboard"),
-            ("compress", "Kompres File"),
-            ("decompress", "Dekompresi"),
-            ("folder", "Kompres Folder"),
-            ("history", "Riwayat"),
-        ]
+        # Navigation Items
+        for idx, (key, label, icon_name) in enumerate(NAV_ITEMS, start=2):
+            row_wrap = ctk.CTkFrame(sidebar, fg_color="transparent", corner_radius=RADIUS["md"], height=36)
+            row_wrap.grid(row=idx, column=0, sticky="ew", padx=10, pady=2)
+            row_wrap.grid_propagate(False)
+            row_wrap.grid_columnconfigure(1, weight=1)
 
-        for idx, (key, label) in enumerate(nav_items, start=2):
-            btn = ctk.CTkButton(
-                sidebar,
-                text=f"  {label}",
-                height=42,
-                corner_radius=10,
-                anchor="w",
-                font=ctk.CTkFont(size=13, weight="bold"),
+            indicator = ctk.CTkFrame(
+                row_wrap,
+                width=3,
+                height=18,
+                corner_radius=2,
                 fg_color="transparent",
-                hover_color=PALETTE["bg_card"],
+            )
+            indicator.grid(row=0, column=0, padx=(4, 2), pady=9)
+
+            btn = ctk.CTkButton(
+                row_wrap,
+                text=f" {label}",
+                image=get_icon(icon_name, PALETTE["text_secondary"], 16),
+                compound="left",
+                height=34,
+                corner_radius=RADIUS["md"],
+                anchor="w",
+                font=ui_font(13),
+                fg_color="transparent",
+                hover_color=PALETTE["bg_surface"],
                 text_color=PALETTE["text_secondary"],
                 command=lambda k=key: self.show_page(k),
             )
-            btn.grid(row=idx, column=0, sticky="ew", padx=14, pady=4)
-            self.nav_buttons[key] = btn
+            btn.grid(row=0, column=1, sticky="ew", padx=(0, 4))
+            self.nav_rows[key] = (row_wrap, indicator, btn)
 
-        # Footer Info Format & Algoritma
-        footer = ctk.CTkFrame(
-            sidebar,
-            fg_color=PALETTE["bg_card"],
-            corner_radius=10,
-            border_width=1,
-            border_color=PALETTE["border"],
+        # Compact Technical Footer
+        ctk.CTkFrame(sidebar, height=1, fg_color=PALETTE["border"]).grid(
+            row=8, column=0, sticky="ew", padx=14, pady=(8, 0)
         )
-        footer.grid(row=9, column=0, sticky="ew", padx=14, pady=18)
+
+        footer = ctk.CTkFrame(sidebar, fg_color="transparent")
+        footer.grid(row=9, column=0, sticky="ew", padx=16, pady=(12, 16))
 
         ctk.CTkLabel(
             footer,
-            text="Format Arsip: .kres v1",
-            font=ctk.CTkFont(size=11, weight="bold"),
-            text_color=PALETTE["text_primary"],
-            anchor="w",
-        ).pack(anchor="w", padx=12, pady=(10, 2))
-
-        ctk.CTkLabel(
-            footer,
-            text="RLE • Huffman • LZ77\nVerifikasi Integritas SHA-256",
-            font=ctk.CTkFont(size=10),
+            text="Arsip .kres v1",
+            font=ui_font(11, "bold"),
             text_color=PALETTE["text_secondary"],
             anchor="w",
-            justify="left",
-        ).pack(anchor="w", padx=12, pady=(0, 10))
+        ).pack(anchor="w")
 
-    def _build_content(self) -> None:
-        self.content_area = ctk.CTkFrame(self, fg_color="transparent")
-        self.content_area.grid(row=0, column=1, sticky="nsew", padx=24, pady=22)
+        ctk.CTkLabel(
+            footer,
+            text="Huffman · LZ77 · RLE\nVerifikasi SHA-256",
+            font=ui_font(10),
+            text_color=PALETTE["text_muted"],
+            anchor="w",
+            justify="left",
+        ).pack(anchor="w", pady=(2, 0))
+
+    def _build_main_area(self) -> None:
+        main_shell = ctk.CTkFrame(self, fg_color=PALETTE["bg_app"], corner_radius=0)
+        main_shell.grid(row=0, column=2, sticky="nsew")
+        main_shell.grid_columnconfigure(0, weight=1)
+        main_shell.grid_rowconfigure(2, weight=1)
+
+        # Minimalist Topbar
+        topbar = ctk.CTkFrame(main_shell, height=46, fg_color=PALETTE["bg_topbar"], corner_radius=0)
+        topbar.grid(row=0, column=0, sticky="ew")
+        topbar.grid_propagate(False)
+        topbar.grid_columnconfigure(1, weight=1)
+
+        crumb_wrap = ctk.CTkFrame(topbar, fg_color="transparent")
+        crumb_wrap.grid(row=0, column=0, sticky="w", padx=28, pady=10)
+
+        ctk.CTkLabel(
+            crumb_wrap,
+            text="KompresKu",
+            font=ui_font(12),
+            text_color=PALETTE["text_muted"],
+        ).pack(side="left")
+
+        ctk.CTkLabel(
+            crumb_wrap,
+            text="",
+            image=get_icon("chevron_right", PALETTE["text_muted"], 12),
+        ).pack(side="left", padx=6)
+
+        self.topbar_title = ctk.CTkLabel(
+            crumb_wrap,
+            text="Ringkasan",
+            font=ui_font(13, "bold"),
+            text_color=PALETTE["text_primary"],
+        )
+        self.topbar_title.pack(side="left")
+
+        ctk.CTkLabel(
+            topbar,
+            text="Ctrl+1–5 Navigasi · Ctrl+O Pilih",
+            font=ui_font(11, mono=True),
+            text_color=PALETTE["text_muted"],
+        ).grid(row=0, column=1, sticky="e", padx=28)
+
+        ctk.CTkFrame(main_shell, height=1, fg_color=PALETTE["border"], corner_radius=0).grid(
+            row=1, column=0, sticky="ew"
+        )
+
+        # Content Container
+        self.content_area = ctk.CTkFrame(main_shell, fg_color="transparent")
+        self.content_area.grid(row=2, column=0, sticky="nsew", padx=28, pady=20)
         self.content_area.grid_columnconfigure(0, weight=1)
         self.content_area.grid_rowconfigure(0, weight=1)
 
@@ -159,50 +228,101 @@ class KompresKuApp(ctk.CTk):
         self.pages["compress"] = CompressPage(
             self.content_area,
             history_manager=self.history_manager,
+            notify_callback=self.show_toast,
         )
         self.pages["decompress"] = DecompressPage(
             self.content_area,
             history_manager=self.history_manager,
+            notify_callback=self.show_toast,
         )
         self.pages["folder"] = FolderCompressionPage(
             self.content_area,
             history_manager=self.history_manager,
+            notify_callback=self.show_toast,
         )
         self.pages["history"] = HistoryPage(
             self.content_area,
             history_manager=self.history_manager,
+            notify_callback=self.show_toast,
         )
 
-        # Jangan grid semua halaman sekaligus; CTkScrollableFrame tidak
-        # mendukung tkraise() karena komponen canvas internal-nya tidak
-        # ikut naik z-order.  Cukup buat widget-nya tanpa menempatkannya;
-        # show_page() akan meng-grid halaman aktif saja.
+    def _bind_shortcuts(self) -> None:
+        for idx, (key, _label, _icon) in enumerate(NAV_ITEMS, start=1):
+            self.bind(f"<Control-Key-{idx}>", lambda _e, k=key: self.show_page(k))
+
+        self.bind("<Control-o>", self._on_shortcut_open)
+        self.bind("<Control-O>", self._on_shortcut_open)
+        self.bind("<Control-v>", self._on_shortcut_paste)
+        self.bind("<Control-V>", self._on_shortcut_paste)
+        self.bind("<F5>", self._on_shortcut_refresh)
+
+    def _on_shortcut_open(self, _event) -> None:
+        page = self.pages.get(self.active_page_key)
+        if page is not None and hasattr(page, "trigger_browse"):
+            page.trigger_browse()  # type: ignore[attr-defined]
+
+    def _on_shortcut_paste(self, _event) -> None:
+        # Abaikan jika fokus sedang berada di input pencarian
+        focused = self.focus_get()
+        if focused is not None and "entry" in str(focused).lower():
+            return
+        try:
+            raw = self.clipboard_get()
+        except Exception:
+            return
+        path = parse_clipboard_path(raw)
+        if path is None:
+            return
+
+        if self.active_page_key == "compress" and path.is_file():
+            self.pages["compress"].load_file(path)  # type: ignore[attr-defined]
+            self.show_toast(f"Berkas dimuat: {path.name}", "info")
+        elif self.active_page_key == "decompress" and path.is_file():
+            self.pages["decompress"].load_file(path)  # type: ignore[attr-defined]
+            self.show_toast(f"Arsip dimuat: {path.name}", "info")
+        elif self.active_page_key == "folder" and path.is_dir():
+            self.pages["folder"].load_folder(path)  # type: ignore[attr-defined]
+            self.show_toast(f"Folder dimuat: {path.name}", "info")
+
+    def _on_shortcut_refresh(self, _event) -> None:
+        page = self.pages.get(self.active_page_key)
+        if page is not None and hasattr(page, "refresh"):
+            page.refresh()  # type: ignore[attr-defined]
+            self.show_toast("Tampilan diperbarui", "info")
+
+    def show_toast(self, message: str, tone: str = "info") -> None:
+        self.toast.show(message, tone=tone)
 
     def show_page(self, page_key: str) -> None:
-        """Menampilkan halaman yang dipilih dan memperbarui highlight navigasi.
-
-        Menggunakan grid/grid_remove alih-alih tkraise agar CTkScrollableFrame
-        (yang membungkus canvas internal) benar-benar tersembunyi/ditampilkan.
-        """
+        """Menampilkan halaman yang dipilih dan memperbarui highlight navigasi serta topbar."""
         if page_key not in self.pages:
             return
         self.active_page_key = page_key
 
-        for key, btn in self.nav_buttons.items():
+        for key, label, icon_name in NAV_ITEMS:
+            row_wrap, indicator, btn = self.nav_rows[key]
             if key == page_key:
-                btn.configure(
-                    fg_color=PALETTE["accent"],
-                    hover_color=PALETTE["accent_hover"],
-                    text_color=PALETTE["text_primary"],
-                )
-            else:
+                self.topbar_title.configure(text=label)
+                row_wrap.configure(fg_color=PALETTE["bg_active_nav"])
+                indicator.configure(fg_color=PALETTE["accent"])
                 btn.configure(
                     fg_color="transparent",
-                    hover_color=PALETTE["bg_card"],
+                    hover_color=PALETTE["bg_active_nav"],
+                    text_color=PALETTE["text_primary"],
+                    font=ui_font(13, "bold"),
+                    image=get_icon(icon_name, PALETTE["text_primary"], 16),
+                )
+            else:
+                row_wrap.configure(fg_color="transparent")
+                indicator.configure(fg_color="transparent")
+                btn.configure(
+                    fg_color="transparent",
+                    hover_color=PALETTE["bg_surface"],
                     text_color=PALETTE["text_secondary"],
+                    font=ui_font(13),
+                    image=get_icon(icon_name, PALETTE["text_secondary"], 16),
                 )
 
-        # Sembunyikan semua halaman terlebih dahulu, lalu tampilkan yang dipilih.
         for key, page in self.pages.items():
             if key != page_key:
                 page.grid_remove()
