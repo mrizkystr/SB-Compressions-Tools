@@ -64,7 +64,7 @@ class HistoryPage(ctk.CTkScrollableFrame):
             height=32,
             corner_radius=RADIUS["md"],
             font=ui_font(12, "bold"),
-            fg_color=PALETTE["bg_surface"],
+            fg_color=PALETTE["bg_surface_alt"],
             hover_color=PALETTE["bg_hover"],
             border_width=1,
             border_color=PALETTE["border"],
@@ -82,9 +82,9 @@ class HistoryPage(ctk.CTkScrollableFrame):
             corner_radius=RADIUS["md"],
             font=ui_font(12, "bold"),
             fg_color=PALETTE["error_bg"],
-            hover_color="#3B1A1D",
+            hover_color="#F5D0D0",
             border_width=1,
-            border_color="#4C1D22",
+            border_color="#E8BABA",
             text_color=PALETTE["error"],
             command=self._clear_history,
         )
@@ -132,7 +132,7 @@ class HistoryPage(ctk.CTkScrollableFrame):
             fg_color=PALETTE["bg_surface"],
             button_color=PALETTE["bg_surface_alt"],
             button_hover_color=PALETTE["bg_hover"],
-            dropdown_fg_color=PALETTE["bg_surface_alt"],
+            dropdown_fg_color=PALETTE["bg_surface"],
             dropdown_hover_color=PALETTE["bg_hover"],
             text_color=PALETTE["text_primary"],
             command=lambda _v: self.refresh(),
@@ -260,7 +260,7 @@ class HistoryPage(ctk.CTkScrollableFrame):
                 row.grid_columnconfigure(c_idx, weight=weight, minsize=min_w)
 
             # Subtle hover state on row
-            row.bind("<Enter>", lambda _e, r=row: r.configure(fg_color=PALETTE["bg_surface_alt"]))
+            row.bind("<Enter>", lambda _e, r=row: r.configure(fg_color=PALETTE["bg_hover"]))
             row.bind("<Leave>", lambda _e, r=row: r.configure(fg_color="transparent"))
 
             ctk.CTkLabel(

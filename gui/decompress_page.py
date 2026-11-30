@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import messagebox
 from typing import Callable, Optional
 
 import customtkinter as ctk
@@ -23,6 +23,10 @@ from gui.components import (
     StatusBadge,
     SurfacePanel,
     open_file_location,
+    pick_directory,
+    pick_open_file,
+    pick_save_file,
+    safe_after,
     ui_font,
 )
 from gui.icons import get_icon
@@ -143,7 +147,7 @@ class DecompressPage(ctk.CTkScrollableFrame):
             font=ui_font(12, "bold"),
             fg_color=PALETTE["accent"],
             hover_color=PALETTE["accent_hover"],
-            text_color=PALETTE["text_primary"],
+            text_color="#FFFFFF",
             command=self.trigger_browse,
         ).pack()
 
@@ -249,7 +253,7 @@ class DecompressPage(ctk.CTkScrollableFrame):
             height=32,
             corner_radius=RADIUS["md"],
             font=ui_font(12, mono=True),
-            fg_color=PALETTE["bg_app"],
+            fg_color=PALETTE["bg_surface_alt"],
             border_width=1,
             border_color=PALETTE["border"],
             text_color=PALETTE["text_secondary"],
@@ -293,14 +297,14 @@ class DecompressPage(ctk.CTkScrollableFrame):
         self.decompress_btn = ctk.CTkButton(
             form_body,
             text="Ekstrak Sekarang",
-            image=get_icon("extract", PALETTE["text_primary"], 15),
+            image=get_icon("extract", "#FFFFFF", 15),
             compound="left",
             height=36,
             corner_radius=RADIUS["md"],
             font=ui_font(13, "bold"),
             fg_color=PALETTE["accent"],
             hover_color=PALETTE["accent_hover"],
-            text_color=PALETTE["text_primary"],
+            text_color="#FFFFFF",
             command=self._start_decompress,
         )
         self.decompress_btn.grid(row=3, column=0, sticky="ew", pady=(0, 10))
@@ -397,7 +401,8 @@ class DecompressPage(ctk.CTkScrollableFrame):
     def trigger_browse(self) -> None:
         if self.is_running:
             return
-        file_path = filedialog.askopenfilename(
+        file_path = pick_open_file(
+            parent=self,
             title="Pilih Arsip .kres",
             filetypes=[("KompresKu Archive", "*.kres"), ("All Files", "*.*")],
         )
@@ -467,7 +472,8 @@ class DecompressPage(ctk.CTkScrollableFrame):
         if info.mode == MODE_SINGLE_FILE:
             ext = info.original_ext
             filetypes = [("Original File", f"*{ext}"), ("All Files", "*.*")] if ext else [("All Files", "*.*")]
-            chosen = filedialog.asksaveasfilename(
+            chosen = pick_save_file(
+                parent=self,
                 title="Simpan File Hasil Dekompresi",
                 initialdir=str(self.output_target.parent if self.output_target else self.selected_archive.parent),
                 initialfile=info.display_name,
@@ -475,7 +481,8 @@ class DecompressPage(ctk.CTkScrollableFrame):
                 filetypes=filetypes,
             )
         elif info.mode == MODE_FOLDER:
-            chosen = filedialog.askdirectory(
+            chosen = pick_directory(
+                parent=self,
                 title="Pilih Folder Tujuan Ekstraksi",
                 initialdir=str(self.output_target or self.selected_archive.parent),
             )
@@ -506,11 +513,11 @@ class DecompressPage(ctk.CTkScrollableFrame):
                 stats = decompress_archive(
                     src,
                     target,
-                    progress_callback=lambda p, msg: self.after(0, self._on_progress, p, msg),
+                    progress_callback=lambda p, msg: safe_after(self, self._on_progress, p, msg),
                 )
-                self.after(0, self._on_success, stats, mode_label)
+                safe_after(self, self._on_success, stats, mode_label)
             except Exception as exc:
-                self.after(0, self._on_error, info.display_name, info.algorithm_name, mode_label, str(exc))
+                safe_after(self, self._on_error, info.display_name, info.algorithm_name, mode_label, str(exc))
 
         threading.Thread(target=_worker, daemon=True).start()
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import messagebox
 from typing import Callable, Optional
 
 import customtkinter as ctk
@@ -20,6 +20,9 @@ from gui.components import (
     SectionHeader,
     StatusBadge,
     SurfacePanel,
+    pick_open_file,
+    pick_save_file,
+    safe_after,
     ui_font,
 )
 from gui.icons import get_icon, icon_for_filename
@@ -99,7 +102,7 @@ class CompressPage(ctk.CTkScrollableFrame):
         ctk.CTkButton(
             inner,
             text="Pilih Berkas",
-            image=get_icon("file", PALETTE["text_primary"], 15),
+            image=get_icon("file", "#FFFFFF", 15),
             compound="left",
             width=148,
             height=36,
@@ -107,7 +110,7 @@ class CompressPage(ctk.CTkScrollableFrame):
             font=ui_font(13, "bold"),
             fg_color=PALETTE["accent"],
             hover_color=PALETTE["accent_hover"],
-            text_color=PALETTE["text_primary"],
+            text_color="#FFFFFF",
             command=self.trigger_browse,
         ).pack()
 
@@ -271,11 +274,11 @@ class CompressPage(ctk.CTkScrollableFrame):
             height=32,
             corner_radius=RADIUS["md"],
             font=ui_font(12, "bold"),
-            fg_color=PALETTE["bg_app"],
+            fg_color=PALETTE["bg_surface_alt"],
             selected_color=PALETTE["accent"],
             selected_hover_color=PALETTE["accent_hover"],
-            unselected_color=PALETTE["bg_app"],
-            unselected_hover_color=PALETTE["bg_surface_alt"],
+            unselected_color=PALETTE["bg_surface_alt"],
+            unselected_hover_color=PALETTE["bg_hover"],
             text_color=PALETTE["text_primary"],
             command=self._on_algo_changed,
         )
@@ -314,7 +317,7 @@ class CompressPage(ctk.CTkScrollableFrame):
             height=32,
             corner_radius=RADIUS["md"],
             font=ui_font(12, mono=True),
-            fg_color=PALETTE["bg_app"],
+            fg_color=PALETTE["bg_surface_alt"],
             border_width=1,
             border_color=PALETTE["border"],
             text_color=PALETTE["text_secondary"],
@@ -367,7 +370,7 @@ class CompressPage(ctk.CTkScrollableFrame):
         self.compress_btn = ctk.CTkButton(
             top_act,
             text="Kompres Berkas",
-            image=get_icon("compress", PALETTE["text_primary"], 15),
+            image=get_icon("compress", "#FFFFFF", 15),
             compound="left",
             width=168,
             height=36,
@@ -375,7 +378,7 @@ class CompressPage(ctk.CTkScrollableFrame):
             font=ui_font(13, "bold"),
             fg_color=PALETTE["accent"],
             hover_color=PALETTE["accent_hover"],
-            text_color=PALETTE["text_primary"],
+            text_color="#FFFFFF",
             command=self._start_compress,
         )
         self.compress_btn.grid(row=0, column=1, sticky="e")
@@ -409,7 +412,7 @@ class CompressPage(ctk.CTkScrollableFrame):
     def trigger_browse(self) -> None:
         if self.is_running:
             return
-        file_path = filedialog.askopenfilename(title="Pilih Berkas untuk Dikompres")
+        file_path = pick_open_file(parent=self, title="Pilih Berkas untuk Dikompres")
         if file_path:
             self.load_file(Path(file_path))
 
@@ -464,7 +467,8 @@ class CompressPage(ctk.CTkScrollableFrame):
             return
         initial_dir = str(self.output_path.parent if self.output_path else self.selected_file.parent)
         initial_file = self.output_path.name if self.output_path else f"{self.selected_file.name}.kres"
-        chosen = filedialog.asksaveasfilename(
+        chosen = pick_save_file(
+            parent=self,
             title="Simpan Arsip Terkompresi",
             initialdir=initial_dir,
             initialfile=initial_file,
@@ -517,11 +521,11 @@ class CompressPage(ctk.CTkScrollableFrame):
                     src,
                     str(target),
                     algorithm=algo,
-                    progress_callback=lambda p, msg: self.after(0, self._on_progress, p, msg),
+                    progress_callback=lambda p, msg: safe_after(self, self._on_progress, p, msg),
                 )
-                self.after(0, self._on_success, stats)
+                safe_after(self, self._on_success, stats)
             except Exception as exc:
-                self.after(0, self._on_error, src.name, algo, str(exc))
+                safe_after(self, self._on_error, src.name, algo, str(exc))
 
         threading.Thread(target=_worker, daemon=True).start()
 

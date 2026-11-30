@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from collections import Counter
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import messagebox
 from typing import Callable, List, Optional, Tuple
 
 import customtkinter as ctk
@@ -20,6 +20,9 @@ from gui.components import (
     ResultSummaryStrip,
     SectionHeader,
     SurfacePanel,
+    pick_directory,
+    pick_save_file,
+    safe_after,
     ui_font,
 )
 from gui.icons import get_icon
@@ -139,7 +142,7 @@ class FolderCompressionPage(ctk.CTkScrollableFrame):
             font=ui_font(12, "bold"),
             fg_color=PALETTE["accent"],
             hover_color=PALETTE["accent_hover"],
-            text_color=PALETTE["text_primary"],
+            text_color="#FFFFFF",
             command=self.trigger_browse,
         ).pack()
 
@@ -197,7 +200,7 @@ class FolderCompressionPage(ctk.CTkScrollableFrame):
             tree_panel,
             height=220,
             corner_radius=0,
-            fg_color="transparent",
+            fg_color=PALETTE["bg_surface_alt"],
             border_width=0,
             font=ui_font(12, mono=True),
             text_color=PALETTE["text_secondary"],
@@ -241,11 +244,11 @@ class FolderCompressionPage(ctk.CTkScrollableFrame):
             height=30,
             corner_radius=RADIUS["md"],
             font=ui_font(12, "bold"),
-            fg_color=PALETTE["bg_app"],
+            fg_color=PALETTE["bg_surface_alt"],
             selected_color=PALETTE["accent"],
             selected_hover_color=PALETTE["accent_hover"],
-            unselected_color=PALETTE["bg_app"],
-            unselected_hover_color=PALETTE["bg_surface_alt"],
+            unselected_color=PALETTE["bg_surface_alt"],
+            unselected_hover_color=PALETTE["bg_hover"],
             text_color=PALETTE["text_primary"],
             command=lambda name: self.algo_desc_lbl.configure(text=ALGO_SHORT_DESC.get(name, "")),
         )
@@ -279,7 +282,7 @@ class FolderCompressionPage(ctk.CTkScrollableFrame):
             height=30,
             corner_radius=RADIUS["md"],
             font=ui_font(11, mono=True),
-            fg_color=PALETTE["bg_app"],
+            fg_color=PALETTE["bg_surface_alt"],
             border_width=1,
             border_color=PALETTE["border"],
             text_color=PALETTE["text_secondary"],
@@ -306,14 +309,14 @@ class FolderCompressionPage(ctk.CTkScrollableFrame):
         self.compress_btn = ctk.CTkButton(
             cfg_body,
             text="Kompres Folder",
-            image=get_icon("compress", PALETTE["text_primary"], 15),
+            image=get_icon("compress", "#FFFFFF", 15),
             compound="left",
             height=36,
             corner_radius=RADIUS["md"],
             font=ui_font(13, "bold"),
             fg_color=PALETTE["accent"],
             hover_color=PALETTE["accent_hover"],
-            text_color=PALETTE["text_primary"],
+            text_color="#FFFFFF",
             command=self._start_compress_folder,
         )
         self.compress_btn.grid(row=5, column=0, sticky="ew", pady=(0, 10))
@@ -373,7 +376,7 @@ class FolderCompressionPage(ctk.CTkScrollableFrame):
     def trigger_browse(self) -> None:
         if self.is_running:
             return
-        folder_path = filedialog.askdirectory(title="Pilih Folder untuk Dikompres")
+        folder_path = pick_directory(parent=self, title="Pilih Folder untuk Dikompres")
         if folder_path:
             self.load_folder(Path(folder_path))
 
@@ -467,7 +470,8 @@ class FolderCompressionPage(ctk.CTkScrollableFrame):
             return
         initial_dir = str(self.output_path.parent if self.output_path else self.selected_folder.parent)
         initial_file = self.output_path.name if self.output_path else f"{self.selected_folder.name}.kres"
-        chosen = filedialog.asksaveasfilename(
+        chosen = pick_save_file(
+            parent=self,
             title="Simpan Arsip Folder (.kres)",
             initialdir=initial_dir,
             initialfile=initial_file,
@@ -527,11 +531,11 @@ class FolderCompressionPage(ctk.CTkScrollableFrame):
                     src_dir,
                     str(target),
                     algorithm=algo,
-                    progress_callback=lambda p, msg: self.after(0, self._on_progress, p, msg),
+                    progress_callback=lambda p, msg: safe_after(self, self._on_progress, p, msg),
                 )
-                self.after(0, self._on_success, stats)
+                safe_after(self, self._on_success, stats)
             except Exception as exc:
-                self.after(0, self._on_error, src_dir.name, algo, str(exc))
+                safe_after(self, self._on_error, src_dir.name, algo, str(exc))
 
         threading.Thread(target=_worker, daemon=True).start()
 

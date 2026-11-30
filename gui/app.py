@@ -35,7 +35,7 @@ class KompresKuApp(ctk.CTk):
 
     def __init__(self) -> None:
         super().__init__()
-        ctk.set_appearance_mode("dark")
+        ctk.set_appearance_mode("light")
         ctk.set_default_color_theme("blue")
 
         self.title("KompresKu")
@@ -47,6 +47,8 @@ class KompresKuApp(ctk.CTk):
         self.nav_rows: Dict[str, Tuple[ctk.CTkFrame, ctk.CTkFrame, ctk.CTkButton]] = {}
         self.pages: Dict[str, ctk.CTkBaseClass] = {}
         self.active_page_key: str = ""
+        self._is_closing: bool = False
+        self._destroyed: bool = False
 
         # Grid utama: Sidebar | 1px divider | Main (Topbar + Content)
         self.grid_columnconfigure(0, weight=0)
@@ -62,6 +64,7 @@ class KompresKuApp(ctk.CTk):
 
         self.toast = ToastNotification(self)
         self._bind_shortcuts()
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.show_page("dashboard")
 
     def _build_sidebar(self) -> None:
@@ -85,7 +88,7 @@ class KompresKuApp(ctk.CTk):
         ctk.CTkLabel(
             brand,
             text="",
-            image=get_icon("logo", PALETTE["text_primary"], 24),
+            image=get_icon("logo", PALETTE["accent"], 24),
         ).grid(row=0, column=0, padx=(0, 10))
 
         ctk.CTkLabel(
@@ -308,16 +311,16 @@ class KompresKuApp(ctk.CTk):
                 btn.configure(
                     fg_color="transparent",
                     hover_color=PALETTE["bg_active_nav"],
-                    text_color=PALETTE["text_primary"],
+                    text_color=PALETTE["accent"],
                     font=ui_font(13, "bold"),
-                    image=get_icon(icon_name, PALETTE["text_primary"], 16),
+                    image=get_icon(icon_name, PALETTE["accent"], 16),
                 )
             else:
                 row_wrap.configure(fg_color="transparent")
                 indicator.configure(fg_color="transparent")
                 btn.configure(
                     fg_color="transparent",
-                    hover_color=PALETTE["bg_surface"],
+                    hover_color=PALETTE["bg_hover"],
                     text_color=PALETTE["text_secondary"],
                     font=ui_font(13),
                     image=get_icon(icon_name, PALETTE["text_secondary"], 16),
@@ -331,3 +334,38 @@ class KompresKuApp(ctk.CTk):
         if hasattr(target_page, "refresh"):
             target_page.refresh()  # type: ignore[attr-defined]
         target_page.grid(row=0, column=0, sticky="nsew")
+
+    def _cancel_pending_after_callbacks(self) -> None:
+        """Membatalkan seluruh callback after() yang masih terjadwal sebelum window dihancurkan."""
+        if hasattr(self, "toast"):
+            self.toast.hide()
+        try:
+            after_ids = self.tk.call("after", "info")
+            for after_id in after_ids:
+                try:
+                    self.tk.call("after", "cancel", after_id)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    def _on_close(self) -> None:
+        """Handler penutupan jendela utama agar seluruh timer dan mainloop berhenti bersih."""
+        if self._is_closing:
+            return
+        self._is_closing = True
+        self._cancel_pending_after_callbacks()
+        try:
+            self.quit()
+        except Exception:
+            pass
+        self.destroy()
+
+    def destroy(self) -> None:
+        """Menghancurkan root window sekali saja setelah membatalkan seluruh callback after()."""
+        if self._destroyed:
+            return
+        self._is_closing = True
+        self._destroyed = True
+        self._cancel_pending_after_callbacks()
+        super().destroy()

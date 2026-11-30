@@ -1,12 +1,16 @@
-"""Sistem desain, palet warna charcoal modern, dan komponen UI reusable untuk KompresKu."""
+"""Sistem desain Soft Light / Modern Neutral, komponen UI reusable untuk KompresKu."""
 
 from __future__ import annotations
 
 import os
 import platform
+import shutil
 import subprocess
+import sys
+import tkinter
 from pathlib import Path
-from typing import Callable, Optional
+from tkinter import filedialog
+from typing import Callable, List, Optional, Tuple
 from urllib.parse import unquote, urlparse
 
 import customtkinter as ctk
@@ -15,37 +19,37 @@ from gui.icons import get_icon
 from utils.file_utils import format_size
 from utils.statistics import CompressionStats
 
-# Palet warna tema gelap charcoal (terinspirasi Linear, VS Code, Arc)
+# Palet warna Soft Light Modern Neutral Desktop
 PALETTE = {
-    "bg_app": "#0D0D10",
-    "bg_sidebar": "#111115",
-    "bg_topbar": "#0F0F13",
-    "bg_surface": "#16161B",
-    "bg_surface_alt": "#1C1C22",
-    "bg_hover": "#202028",
-    "bg_active_nav": "#1B1B24",
-    "border": "#24242D",
-    "border_hover": "#343442",
-    "accent": "#7C6AF2",
-    "accent_hover": "#6B58E5",
-    "accent_muted": "#221E38",
-    "success": "#22C55E",
-    "success_bg": "#132319",
-    "warning": "#EAB308",
-    "warning_bg": "#252012",
-    "error": "#EF4444",
-    "error_bg": "#291416",
-    "info": "#60A5FA",
-    "info_bg": "#141F2E",
-    "text_primary": "#F4F4F6",
-    "text_secondary": "#9A9AA6",
-    "text_muted": "#636370",
+    "bg_app": "#E9EAF0",
+    "bg_sidebar": "#DCDDE5",
+    "bg_topbar": "#F4F4F7",
+    "bg_surface": "#FFFFFF",
+    "bg_surface_alt": "#F4F4F7",
+    "bg_hover": "#ECEDF3",
+    "bg_active_nav": "#EAE8FC",
+    "border": "#D9DAE2",
+    "border_hover": "#B8BAC8",
+    "accent": "#7165E8",
+    "accent_hover": "#5D51D6",
+    "accent_muted": "#ECEAFD",
+    "success": "#2F9E5A",
+    "success_bg": "#EBF7F0",
+    "warning": "#C07C1A",
+    "warning_bg": "#FDF3E3",
+    "error": "#C43030",
+    "error_bg": "#FDEAEA",
+    "info": "#2563EB",
+    "info_bg": "#EBF1FD",
+    "text_primary": "#292B35",
+    "text_secondary": "#707381",
+    "text_muted": "#9EA1B0",
 }
 
 RADIUS = {
-    "sm": 4,
-    "md": 6,
-    "lg": 8,
+    "sm": 6,
+    "md": 8,
+    "lg": 10,
 }
 
 ALGO_OPTIONS = ["Huffman", "LZ77", "RLE"]
@@ -62,6 +66,15 @@ def ui_font(size: int = 13, weight: str = "normal", mono: bool = False) -> ctk.C
     if mono:
         return ctk.CTkFont(family="monospace", size=size, weight=weight)
     return ctk.CTkFont(size=size, weight=weight)
+
+
+def safe_after(widget: ctk.CTkBaseClass, callback: Callable, *args) -> None:
+    """Menjadwalkan callback ke thread UI secara aman hanya jika widget masih hidup."""
+    try:
+        if widget.winfo_exists():
+            widget.after(0, callback, *args)
+    except (RuntimeError, tkinter.TclError):
+        pass
 
 
 def open_file_location(path_str: str) -> None:
@@ -99,8 +112,172 @@ def parse_clipboard_path(raw: str) -> Optional[Path]:
     return None
 
 
+def _clean_linux_env() -> dict[str, str]:
+    """Menghapus variabel lingkungan GTK/Snap (mis. VS Code Snap) agar zenity sistem berjalan normal."""
+    env = os.environ.copy()
+    for var in (
+        "GSETTINGS_SCHEMA_DIR",
+        "GTK_PATH",
+        "GTK_EXE_PREFIX",
+        "GIO_MODULE_DIR",
+        "GTK_IM_MODULE_FILE",
+        "LOCPATH",
+        "XDG_DATA_DIRS",
+    ):
+        orig = f"{var}_VSCODE_SNAP_ORIG"
+        if orig in env:
+            if env[orig]:
+                env[var] = env[orig]
+            else:
+                env.pop(var, None)
+        elif "/snap/" in env.get(var, ""):
+            env.pop(var, None)
+    return env
+
+
+def _run_zenity_dialog(
+    title: str,
+    mode: str,
+    initialdir: Optional[str] = None,
+    initialfile: Optional[str] = None,
+    filetypes: Optional[List[Tuple[str, str]]] = None,
+) -> Optional[str]:
+    """Menjalankan dialog berkas native GTK/Portal via zenity di Linux.
+
+    Mengembalikan string path (atau '' jika dibatalkan), atau None jika zenity tidak tersedia/gagal.
+    """
+    if platform.system() != "Linux":
+        return None
+    zenity_bin = shutil.which("zenity")
+    if not zenity_bin:
+        return None
+
+    cmd = [zenity_bin, "--file-selection", "--modal", f"--title={title}"]
+    if mode == "directory":
+        cmd.append("--directory")
+    elif mode == "save":
+        cmd.append("--save")
+
+    base_dir = Path(initialdir) if initialdir else Path.home()
+    if mode == "save" and initialfile:
+        cmd.append(f"--filename={base_dir / initialfile}")
+    elif base_dir.exists():
+        cmd.append(f"--filename={str(base_dir).rstrip('/')}/")
+
+    if filetypes and mode != "directory":
+        for label, pattern in filetypes:
+            pat = "*" if pattern == "*.*" else pattern
+            cmd.append(f"--file-filter={label} | {pat}")
+
+    try:
+        res = subprocess.run(cmd, env=_clean_linux_env(), capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+
+    if res.returncode == 0:
+        return res.stdout.strip()
+    if res.returncode == 1:
+        return ""
+    return None
+
+
+def _resolve_live_toplevel(parent):
+    """Mengembalikan toplevel aktif dari parent, atau None jika parent tidak diberikan/sudah dihancurkan."""
+    if parent is None:
+        return tkinter._default_root
+    try:
+        if not parent.winfo_exists():
+            return None
+        top = parent.winfo_toplevel()
+        if top is not None and top.winfo_exists():
+            return top
+    except tkinter.TclError:
+        return None
+    return None
+
+
+def _safe_tk_filedialog(dialog_fn: Callable, parent, **kwargs) -> str:
+    """Menjalankan fallback tkinter.filedialog dengan parent aktif dan aman terhadap teardown."""
+    top = _resolve_live_toplevel(parent)
+    if top is None:
+        return ""
+    try:
+        top.update_idletasks()
+        kwargs["parent"] = top
+        return dialog_fn(**kwargs) or ""
+    except tkinter.TclError:
+        return ""
+
+
+def pick_open_file(
+    parent=None,
+    title: str = "Pilih Berkas",
+    initialdir: Optional[str] = None,
+    filetypes: Optional[List[Tuple[str, str]]] = None,
+) -> str:
+    """Membuka dialog pilih berkas native (zenity di Linux, fallback ke Tk filedialog)."""
+    if parent is not None and _resolve_live_toplevel(parent) is None:
+        return ""
+    native = _run_zenity_dialog(title=title, mode="open", initialdir=initialdir, filetypes=filetypes)
+    if native is not None:
+        return native
+    kwargs: dict = {"title": title, "initialdir": initialdir or str(Path.home())}
+    if filetypes is not None:
+        kwargs["filetypes"] = filetypes
+    return _safe_tk_filedialog(filedialog.askopenfilename, parent, **kwargs)
+
+
+def pick_save_file(
+    parent=None,
+    title: str = "Simpan Berkas",
+    initialdir: Optional[str] = None,
+    initialfile: Optional[str] = None,
+    defaultextension: str = "",
+    filetypes: Optional[List[Tuple[str, str]]] = None,
+) -> str:
+    """Membuka dialog simpan berkas native (zenity di Linux, fallback ke Tk filedialog)."""
+    if parent is not None and _resolve_live_toplevel(parent) is None:
+        return ""
+    native = _run_zenity_dialog(
+        title=title,
+        mode="save",
+        initialdir=initialdir,
+        initialfile=initialfile,
+        filetypes=filetypes,
+    )
+    if native is not None:
+        if native and defaultextension and not Path(native).suffix:
+            return f"{native}{defaultextension}"
+        return native
+    kwargs: dict = {
+        "title": title,
+        "initialdir": initialdir or str(Path.home()),
+        "defaultextension": defaultextension,
+    }
+    if initialfile is not None:
+        kwargs["initialfile"] = initialfile
+    if filetypes is not None:
+        kwargs["filetypes"] = filetypes
+    return _safe_tk_filedialog(filedialog.asksaveasfilename, parent, **kwargs)
+
+
+def pick_directory(
+    parent=None,
+    title: str = "Pilih Folder",
+    initialdir: Optional[str] = None,
+) -> str:
+    """Membuka dialog pilih folder native (zenity di Linux, fallback ke Tk filedialog)."""
+    if parent is not None and _resolve_live_toplevel(parent) is None:
+        return ""
+    native = _run_zenity_dialog(title=title, mode="directory", initialdir=initialdir)
+    if native is not None:
+        return native
+    kwargs: dict = {"title": title, "initialdir": initialdir or str(Path.home())}
+    return _safe_tk_filedialog(filedialog.askdirectory, parent, **kwargs)
+
+
 class SurfacePanel(ctk.CTkFrame):
-    """Permukaan panel datar dengan border tipis 1px dan sudut terkendali."""
+    """Permukaan panel dengan border tipis 1px dan corner radius bersih."""
 
     def __init__(
         self,
@@ -121,7 +298,7 @@ class SurfacePanel(ctk.CTkFrame):
 
 
 class SectionHeader(ctk.CTkFrame):
-    """Header halaman ringkas dengan judul, deskripsi, dan slot aksi opsional."""
+    """Header halaman ringkas dengan judul, deskripsi."""
 
     def __init__(self, master, title: str, subtitle: str) -> None:
         super().__init__(master, fg_color="transparent")
@@ -145,7 +322,7 @@ class SectionHeader(ctk.CTkFrame):
 
 
 class StatusBadge(ctk.CTkFrame):
-    """Badge status kecil dan bersih tanpa warna mencolok berlebihan."""
+    """Badge status kecil dan bersih."""
 
     def __init__(
         self,
@@ -186,7 +363,7 @@ class StatusBadge(ctk.CTkFrame):
 
 
 class ResultSummaryStrip(SurfacePanel):
-    """Panel hasil kompresi/ekstraksi ringkas dengan metrik monospace sejajar."""
+    """Panel hasil kompresi/ekstraksi ringkas dengan metrik sejajar."""
 
     def __init__(self, master, heading: str = "Hasil Operasi") -> None:
         super().__init__(master)
@@ -195,7 +372,7 @@ class ResultSummaryStrip(SurfacePanel):
 
         # Header baris atas
         top = ctk.CTkFrame(self, fg_color="transparent")
-        top.grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 10))
+        top.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 10))
         top.grid_columnconfigure(0, weight=1)
 
         self.heading_label = ctk.CTkLabel(
@@ -214,8 +391,8 @@ class ResultSummaryStrip(SurfacePanel):
         ctk.CTkFrame(self, height=1, fg_color=PALETTE["border"]).grid(row=1, column=0, sticky="ew")
 
         # Grid metrik 4 kolom
-        metrics = ctk.CTkFrame(self, fg_color="transparent")
-        metrics.grid(row=2, column=0, sticky="ew", padx=16, pady=12)
+        metrics = ctk.CTkFrame(self, fg_color=PALETTE["bg_surface_alt"])
+        metrics.grid(row=2, column=0, sticky="ew")
         metrics.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="res_col")
 
         self._cells: dict[str, ctk.CTkLabel] = {}
@@ -227,7 +404,7 @@ class ResultSummaryStrip(SurfacePanel):
         ]
         for idx, (key, title) in enumerate(specs):
             cell = ctk.CTkFrame(metrics, fg_color="transparent")
-            cell.grid(row=0, column=idx, sticky="ew", padx=(0 if idx == 0 else 8, 0))
+            cell.grid(row=0, column=idx, sticky="ew", padx=16, pady=12)
             ctk.CTkLabel(
                 cell,
                 text=title,
@@ -336,7 +513,7 @@ class ResultSummaryStrip(SurfacePanel):
 
 
 class ConfirmModal(ctk.CTkToplevel):
-    """Dialog konfirmasi bergaya desktop modern tanpa OS popup generik."""
+    """Dialog konfirmasi bergaya desktop modern."""
 
     def __init__(
         self,
@@ -388,7 +565,7 @@ class ConfirmModal(ctk.CTkToplevel):
         btn_row = ctk.CTkFrame(self, fg_color="transparent")
         btn_row.grid(row=2, column=0, sticky="ew", padx=20, pady=(0, 18))
 
-        ctk.CTkButton(
+        cancel_btn = ctk.CTkButton(
             btn_row,
             text=cancel_text,
             width=90,
@@ -401,11 +578,12 @@ class ConfirmModal(ctk.CTkToplevel):
             border_color=PALETTE["border"],
             text_color=PALETTE["text_primary"],
             command=self.destroy,
-        ).pack(side="right", padx=(8, 0))
+        )
+        cancel_btn.pack(side="right", padx=(8, 0))
 
         confirm_bg = PALETTE["error"] if danger else PALETTE["accent"]
-        confirm_hover = "#DC2626" if danger else PALETTE["accent_hover"]
-        ctk.CTkButton(
+        confirm_hover = "#A02020" if danger else PALETTE["accent_hover"]
+        confirm_btn = ctk.CTkButton(
             btn_row,
             text=confirm_text,
             width=105,
@@ -414,17 +592,27 @@ class ConfirmModal(ctk.CTkToplevel):
             font=ui_font(12, "bold"),
             fg_color=confirm_bg,
             hover_color=confirm_hover,
-            text_color=PALETTE["text_primary"],
+            text_color="#FFFFFF",
             command=self._handle_confirm,
-        ).pack(side="right")
+        )
+        confirm_btn.pack(side="right")
 
         self.bind("<Escape>", lambda _e: self.destroy())
-        self.bind("<Return>", lambda _e: self._handle_confirm())
+        self.lift()
+        self.focus_force()
+        confirm_btn.focus_set()
 
     def _handle_confirm(self) -> None:
         self.destroy()
         if self.on_confirm:
             self.on_confirm()
+
+    def destroy(self) -> None:
+        try:
+            self.grab_release()
+        except Exception:
+            pass
+        super().destroy()
 
 
 class ToastNotification(ctk.CTkFrame):
@@ -433,7 +621,7 @@ class ToastNotification(ctk.CTkFrame):
     def __init__(self, master) -> None:
         super().__init__(
             master,
-            fg_color=PALETTE["bg_surface_alt"],
+            fg_color=PALETTE["bg_surface"],
             border_width=1,
             border_color=PALETTE["border_hover"],
             corner_radius=RADIUS["lg"],
@@ -472,5 +660,191 @@ class ToastNotification(ctk.CTkFrame):
         self._after_id = self.after(duration_ms, self.hide)
 
     def hide(self) -> None:
-        self._after_id = None
-        self.place_forget()
+        if self._after_id is not None:
+            try:
+                self.after_cancel(self._after_id)
+            except Exception:
+                pass
+            self._after_id = None
+        try:
+            if self.winfo_exists():
+                self.place_forget()
+        except tkinter.TclError:
+            pass
+
+
+def _darken_hex(color: str, factor: float = 0.88) -> str:
+    """Menggelapkan warna hex sedikit untuk feedback visual saat tombol ditekan."""
+    if not isinstance(color, str) or not color.startswith("#") or len(color) != 7:
+        return color
+    try:
+        r = max(0, min(255, int(int(color[1:3], 16) * factor)))
+        g = max(0, min(255, int(int(color[3:5], 16) * factor)))
+        b = max(0, min(255, int(int(color[5:7], 16) * factor)))
+        return f"#{r:02x}{g:02x}{b:02x}"
+    except ValueError:
+        return color
+
+
+_INTERACTION_POLISH_INSTALLED = False
+
+
+def install_desktop_interaction_polish() -> None:
+    """Menambahkan cursor pointer di Linux, press feedback, dan fokus keyboard pada widget interaktif."""
+    global _INTERACTION_POLISH_INSTALLED
+    if _INTERACTION_POLISH_INSTALLED:
+        return
+    _INTERACTION_POLISH_INSTALLED = True
+
+    orig_btn_set_cursor = ctk.CTkButton._set_cursor
+    orig_btn_bindings = ctk.CTkButton._create_bindings
+
+    def _btn_set_cursor(self: ctk.CTkButton) -> None:
+        orig_btn_set_cursor(self)
+        if not self._cursor_manipulation_enabled:
+            return
+        is_enabled = self._state == tkinter.NORMAL and self._command is not None
+        if sys.platform.startswith("linux"):
+            cur = "hand2" if is_enabled else "arrow"
+            try:
+                self.configure(cursor=cur)
+                if getattr(self, "_canvas", None) is not None:
+                    self._canvas.configure(cursor=cur)
+                if getattr(self, "_text_label", None) is not None:
+                    self._text_label.configure(cursor=cur)
+                if getattr(self, "_image_label", None) is not None:
+                    self._image_label.configure(cursor=cur)
+            except tkinter.TclError:
+                pass
+        try:
+            tkinter.Frame.configure(self, takefocus=1 if is_enabled else 0)
+        except tkinter.TclError:
+            pass
+
+    def _btn_create_bindings(self: ctk.CTkButton, sequence: Optional[str] = None) -> None:
+        orig_btn_bindings(self, sequence=sequence)
+        if sequence is not None:
+            return
+
+        def _on_press(_event=None) -> None:
+            if self._state != tkinter.NORMAL or self._command is None:
+                return
+            base = self._hover_color if self._hover_color is not None else self._fg_color
+            if base == "transparent":
+                base = PALETTE["bg_hover"]
+            resolved = self._apply_appearance_mode(base)
+            pressed = _darken_hex(resolved, 0.90)
+            try:
+                self._canvas.itemconfig("inner_parts", outline=pressed, fill=pressed)
+                if self._text_label is not None:
+                    self._text_label.configure(bg=pressed)
+                if self._image_label is not None:
+                    self._image_label.configure(bg=pressed)
+            except tkinter.TclError:
+                pass
+
+        def _on_release_restore(_event=None) -> None:
+            if self._state != tkinter.NORMAL:
+                return
+            if getattr(self, "_mouse_inside", False):
+                self._on_enter()
+            else:
+                self._on_leave()
+
+        def _on_focus_in(_event=None) -> None:
+            if self._state != tkinter.NORMAL or self._command is None:
+                return
+            if not hasattr(self, "_focus_saved_border"):
+                self._focus_saved_border = (self._border_width, self._border_color)
+            try:
+                self.configure(
+                    border_width=max(2, self._focus_saved_border[0]),
+                    border_color=PALETTE["accent"],
+                )
+            except tkinter.TclError:
+                pass
+
+        def _on_focus_out(_event=None) -> None:
+            saved = getattr(self, "_focus_saved_border", None)
+            if saved is not None:
+                try:
+                    self.configure(border_width=saved[0], border_color=saved[1])
+                except tkinter.TclError:
+                    pass
+
+        def _on_key_activate(_event=None) -> None:
+            if self._state == tkinter.NORMAL and self._command is not None:
+                self._command()
+
+        targets = [self._canvas]
+        if self._text_label is not None:
+            targets.append(self._text_label)
+        if self._image_label is not None:
+            targets.append(self._image_label)
+        for target in targets:
+            target.bind("<ButtonPress-1>", _on_press, add="+")
+            target.bind("<ButtonRelease-1>", _on_release_restore, add="+")
+
+        self.bind("<FocusIn>", _on_focus_in, add="+")
+        self.bind("<FocusOut>", _on_focus_out, add="+")
+        self.bind("<Return>", _on_key_activate, add="+")
+        self.bind("<space>", _on_key_activate, add="+")
+
+    ctk.CTkButton._set_cursor = _btn_set_cursor  # type: ignore[method-assign]
+    ctk.CTkButton._create_bindings = _btn_create_bindings  # type: ignore[method-assign]
+
+    # CTkCheckBox cursor & keyboard support di Linux
+    orig_chk_set_cursor = ctk.CTkCheckBox._set_cursor
+
+    def _chk_set_cursor(self: ctk.CTkCheckBox) -> None:
+        orig_chk_set_cursor(self)
+        if not self._cursor_manipulation_enabled:
+            return
+        if sys.platform.startswith("linux"):
+            cur = "hand2" if self._state == tkinter.NORMAL else "arrow"
+            try:
+                self._canvas.configure(cursor=cur)
+                if self._text_label is not None:
+                    self._text_label.configure(cursor=cur)
+            except tkinter.TclError:
+                pass
+        try:
+            tkinter.Frame.configure(self, takefocus=1 if self._state == tkinter.NORMAL else 0)
+        except tkinter.TclError:
+            pass
+
+    ctk.CTkCheckBox._set_cursor = _chk_set_cursor  # type: ignore[method-assign]
+
+    # CTkOptionMenu cursor support di Linux
+    orig_opt_init = ctk.CTkOptionMenu.__init__
+    orig_opt_cfg = ctk.CTkOptionMenu.configure
+
+    def _opt_sync_cursor(self: ctk.CTkOptionMenu) -> None:
+        if not sys.platform.startswith("linux") or not self._cursor_manipulation_enabled:
+            return
+        cur = "hand2" if self._state == tkinter.NORMAL else "arrow"
+        try:
+            self.configure(cursor=cur)
+            if getattr(self, "_canvas", None) is not None:
+                self._canvas.configure(cursor=cur)
+            if getattr(self, "_text_label", None) is not None:
+                self._text_label.configure(cursor=cur)
+        except tkinter.TclError:
+            pass
+
+    def _opt_init(self: ctk.CTkOptionMenu, *args, **kwargs) -> None:
+        orig_opt_init(self, *args, **kwargs)
+        _opt_sync_cursor(self)
+
+    def _opt_cfg(self: ctk.CTkOptionMenu, require_redraw: bool = False, **kwargs):
+        state_changed = "state" in kwargs
+        res = orig_opt_cfg(self, require_redraw=require_redraw, **kwargs)
+        if state_changed:
+            _opt_sync_cursor(self)
+        return res
+
+    ctk.CTkOptionMenu.__init__ = _opt_init  # type: ignore[method-assign]
+    ctk.CTkOptionMenu.configure = _opt_cfg  # type: ignore[method-assign]
+
+
+install_desktop_interaction_polish()

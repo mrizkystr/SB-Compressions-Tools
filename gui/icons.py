@@ -64,12 +64,12 @@ def get_icon(name: str, color: str = "#F4F4F6", size: int = 16) -> Union[ctk.CTk
 
     if name == "logo":
         # Geometric KompresKu mark: rounded square + inward compression chevrons
-        d.rounded_rectangle([p(1.5, 1.5), p(14.5, 14.5)], radius=3.5 * s * (size / 16.0), fill=_rgba("#7C6AF2"))
-        white = _rgba("#F4F4F6")
+        d.rounded_rectangle([p(1.5, 1.5), p(14.5, 14.5)], radius=3.5 * s * (size / 16.0), fill=_rgba("#7165E8"))
+        white = _rgba("#292B35")
         lw = max(2, int(round(1.7 * s)))
         d.line([p(5.2, 4.5), p(8.0, 7.1), p(10.8, 4.5)], fill=white, width=lw, joint="curve")
         d.line([p(5.2, 11.5), p(8.0, 8.9), p(10.8, 11.5)], fill=white, width=lw, joint="curve")
-        d.line([p(4.5, 8.0), p(11.5, 8.0)], fill=_rgba("#D8D3FC"), width=max(2, int(round(1.2 * s))))
+        d.line([p(4.5, 8.0), p(11.5, 8.0)], fill=_rgba("#C4C0F8"), width=max(2, int(round(1.2 * s))))
 
     elif name == "overview":
         # 4-square layout grid
